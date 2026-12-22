@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>นับสต๊อก</title>
+<meta name="robots" content="noindex,nofollow">
+<script>
+// ดักปุ่มติดตั้งของ Chrome ไว้ตั้งแต่ต้น เพราะอาจมาก่อนหน้าโหลดเสร็จ
+var installEvt = null;
+window.addEventListener('beforeinstallprompt', function (e) {
+  e.preventDefault(); installEvt = e;
+  if (window.onInstallReady) window.onInstallReady();
+});
+</script>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -61,6 +70,8 @@ input[type=text],input[type=number],input[type=password],select{width:100%;paddi
 .sync{font-size:13px}
 .hidden{display:none !important}
 .err{color:var(--bad);font-size:14px;margin-top:8px}
+.steps{margin:10px 0 0;padding-left:22px}
+.steps li{margin:6px 0}
 .flash{animation:fl .5s}
 @keyframes fl{0%{background:#d8f0e6}100%{background:var(--card)}}
 </style>
@@ -70,6 +81,27 @@ input[type=text],input[type=number],input[type=password],select{width:100%;paddi
 <!-- หน้าเริ่ม -->
 <div id="setup" class="wrap">
   <h1>นับสต๊อก · อาทิตย์ละเล่ม</h1>
+  <div class="card unk hidden" id="inappCard">
+    <div class="pname">เปิดอยู่ใน <span id="inappName">แอปอื่น</span> กล้องสแกนจะใช้ไม่ได้</div>
+    <div class="muted" id="inappHint"></div>
+    <div style="margin-top:10px"><a class="btn pri big" id="inappOpen" style="text-decoration:none"></a></div>
+    <div style="margin-top:8px"><button class="btn big" id="inappCopy">คัดลอกลิงก์</button></div>
+  </div>
+  <div class="card hidden" id="installCard">
+    <div class="pname" id="installTitle">ติดตั้งเป็นแอปบนมือถือ</div>
+    <div class="muted" id="installSub">ทำครั้งเดียว ครั้งต่อไปเปิดจากไอคอน “นับสต๊อก” ได้เลย</div>
+    <div style="margin-top:10px" id="installBtnBox"><button class="btn pri big" id="installBtn">ติดตั้งแอป</button></div>
+    <ol class="steps hidden" id="stepsAndroid">
+      <li>แตะ <b>⋮</b> มุมขวาบนของ Chrome</li>
+      <li>แตะ <b>เพิ่มลงในหน้าจอหลัก</b> หรือ <b>ติดตั้งแอป</b></li>
+      <li>แตะ <b>ติดตั้ง</b> แล้วเปิดจากไอคอน “นับสต๊อก”</li>
+    </ol>
+    <ol class="steps hidden" id="stepsIos">
+      <li>แตะปุ่ม <b>แชร์</b> (สี่เหลี่ยมมีลูกศรชี้ขึ้น) ถ้าไม่เห็น ให้แตะ <b>⋯</b> ข้างช่องที่อยู่เว็บก่อน</li>
+      <li>เลื่อนลง แตะ <b>เพิ่มไปยังหน้าจอโฮม</b></li>
+      <li>แตะ <b>เพิ่ม</b> แล้วเปิดจากไอคอน “นับสต๊อก” ก่อนเริ่มนับ</li>
+    </ol>
+  </div>
   <div id="loading" class="muted">กำลังโหลดรายชื่อหนังสือ…</div>
   <div id="apiBox" class="hidden">
     <label>วางลิงก์ Web app ของชีต (ลงท้ายด้วย /exec)</label>
@@ -175,14 +207,15 @@ input[type=text],input[type=number],input[type=password],select{width:100%;paddi
 <div class="toast" id="toast"></div>
 
 <script>
-// หน้าเดียวกันนี้ใช้ได้ 2 แบบ: (1) เปิดจาก Apps Script  (2) โฮสต์ข้างนอก (เช่น GitHub Pages) แล้วเปิดด้วย ?api=<ลิงก์ /exec>
-var API_URL = '';
+// ลิงก์ชีตฝังไว้แล้ว ทีมไม่ต้องวางเอง ถ้า Deploy ใหม่แล้วลิงก์ /exec เปลี่ยน ให้แก้บรรทัดนี้บรรทัดเดียว
+var DEFAULT_API = 'https://script.google.com/macros/s/AKfycbza5a1h2F7_hjbx9-i9D9UbbZjgJea_sbPoDUsr0QlZbBr6w2by-b7_2BjJgnrPHdbOXQ/exec';
+var API_URL = DEFAULT_API;
 var SCANNER_LINK = '__SCANNER_LINK__';
 (function () {
   try {
+    // ?api=<ลิงก์ /exec> ใช้แทนชั่วคราวได้ เฉพาะครั้งที่เปิดด้วยลิงก์นั้น
     var q = new URLSearchParams(location.search).get('api');
-    if (q && /^https:\/\/script\.google(usercontent)?\.com\//.test(q)) localStorage.setItem('sc_api', JSON.stringify(q));
-    API_URL = JSON.parse(localStorage.getItem('sc_api') || '""') || '';
+    if (q && /^https:\/\/script\.google(usercontent)?\.com\//.test(q)) API_URL = q;
   } catch (e) {}
 })();
 function inGas() { return !!(window.google && google.script && google.script.run); }
@@ -531,6 +564,57 @@ $('log').onclick = function (e) {
 };
 
 window.addEventListener('beforeunload', function (e) { if (S.queue.length) { e.preventDefault(); e.returnValue = ''; } });
+
+/* ---------- install ---------- */
+(function () {
+  if (inGas()) return;
+  var ua = navigator.userAgent || '';
+  var isIos = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var isAndroid = /Android/.test(ua);
+  var installed = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  if (installed) return;
+
+  var clean = location.origin + location.pathname;
+  var app = /\bLine\//i.test(ua) ? 'LINE' : /FBAN|FBAV|FB_IAB/.test(ua) ? 'Facebook' : /Instagram/.test(ua) ? 'Instagram' :
+    /musical_ly|BytedanceWebview|TikTok/i.test(ua) ? 'TikTok' : /; wv\)/.test(ua) ? 'แอปอื่น' : '';
+  if (app) {
+    var ext = clean + '?openExternalBrowser=1';  // LINE เห็นพารามิเตอร์นี้แล้วจะเปิดในเบราว์เซอร์ของเครื่องให้
+    if (app === 'LINE' && location.search.indexOf('openExternalBrowser') < 0) location.href = ext;
+    var browser = isIos ? 'Safari' : 'Chrome';
+    $('inappName').textContent = app;
+    $('inappOpen').textContent = 'เปิดใน ' + browser;
+    if (app === 'LINE') $('inappOpen').href = ext;
+    else if (isAndroid) $('inappOpen').href = 'intent://' + location.host + location.pathname + '#Intent;scheme=https;package=com.android.chrome;end';
+    else show('inappOpen', false);
+    $('inappHint').textContent = (isIos && app !== 'LINE' ? 'คัดลอกลิงก์ด้านล่าง' : 'แตะปุ่มด้านล่าง ถ้าไม่ได้ให้คัดลอกลิงก์') + ' แล้วไปวางใน ' + browser;
+    $('inappCopy').onclick = function () {
+      var ok = function () { toast('คัดลอกแล้ว ไปวางใน ' + browser, 'ok'); };
+      var old = function () { window.prompt('กดค้างเพื่อคัดลอกลิงก์นี้', clean); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(clean).then(ok, old); else old();
+    };
+    show('inappCard', true);
+    return;
+  }
+  if (!isIos && !isAndroid) return;
+
+  show('installCard', true);
+  if (isIos) { show('installBtnBox', false); show('stepsIos', true); return; }
+
+  $('installBtn').onclick = function () {
+    // Chrome ให้ใช้ปุ่มติดตั้งได้หลังเปิดหน้าไว้สักพัก ระหว่างนั้นบอกวิธีกดจากเมนูแทน
+    if (!installEvt) { show('stepsAndroid', true); return; }
+    var ev = installEvt; installEvt = null;
+    ev.prompt();
+    ev.userChoice.then(function (c) { if (c.outcome !== 'accepted') show('stepsAndroid', true); });
+  };
+  window.onInstallReady = function () { show('stepsAndroid', false); };
+  window.addEventListener('appinstalled', function () {
+    $('installTitle').textContent = '✓ ติดตั้งแล้ว';
+    $('installSub').textContent = 'ปิดหน้านี้ แล้วเปิดจากไอคอน “นับสต๊อก” บนหน้าจอมือถือ';
+    show('installBtnBox', false); show('stepsAndroid', false);
+  });
+})();
+
 boot();
 </script>
 </body>
