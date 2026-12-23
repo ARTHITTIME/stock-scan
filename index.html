@@ -182,6 +182,7 @@ input[type=text],input[type=number],input[type=password],select{width:100%;paddi
     </div>
     <label class="check hidden" id="eachDmgBox"><input type="checkbox" id="eachDmg"> เล่มถัดไปชำรุด</label>
     <ul class="res hidden" id="searchRes"></ul>
+    <button class="btn sm hidden" id="addOpen" style="margin-top:8px">＋ หนังสือไม่มีบาร์โค้ดและค้นไม่เจอ</button>
 
     <!-- เจอหนังสือ -->
     <div class="card hidden" id="found">
@@ -207,7 +208,8 @@ input[type=text],input[type=number],input[type=password],select{width:100%;paddi
       <div class="dup hidden" id="uDup"></div>
       <input id="uSearch" type="text" placeholder="พิมพ์ชื่อหนังสือหรือ SKU" style="margin-top:10px">
       <ul class="res" id="uRes"></ul>
-      <details style="margin-top:10px">
+      <button class="btn pri big hidden" id="uAdd" style="margin-top:12px">＋ เพิ่มเป็นหนังสือใหม่</button>
+      <details style="margin-top:10px" id="uMore">
         <summary class="muted">หาไม่เจอ? บันทึกเป็น "ไม่รู้จัก" ไว้ตรวจทีหลัง</summary>
         <label>ชื่อหนังสือ/หมายเหตุ</label>
         <input id="uNote" type="text" placeholder="เช่น ชื่อปก สำนักพิมพ์">
@@ -216,6 +218,34 @@ input[type=text],input[type=number],input[type=password],select{width:100%;paddi
         <div style="margin-top:10px"><button class="btn warn big" id="uSave">บันทึกเป็นไม่รู้จัก</button></div>
       </details>
       <div style="margin-top:10px"><button class="btn sm" id="uClose">ปิด</button></div>
+    </div>
+
+    <!-- เพิ่มหนังสือใหม่ -->
+    <div class="card hidden" id="add">
+      <div class="pname">เพิ่มหนังสือใหม่</div>
+      <div class="muted" id="aCode"></div>
+      <label>ชื่อหนังสือ (ตามปก)</label>
+      <input id="aName" type="text" autocomplete="off" maxlength="200">
+      <div class="hidden" id="aSimBox">
+        <div class="dup">มีเล่มคล้ายกันในระบบแล้ว ถ้าใช่ให้แตะเล่มนั้น</div>
+        <ul class="res" id="aSim" style="margin-top:0"></ul>
+      </div>
+      <label>สำนักพิมพ์ <span class="muted">(เว้นว่างได้)</span></label>
+      <input id="aPub" type="text" autocomplete="off" maxlength="100">
+      <label>ราคาปก (บาท) <span class="muted">(เว้นว่างได้)</span></label>
+      <input id="aPrice" type="text" inputmode="decimal" autocomplete="off">
+      <label>ประเภทการซื้อ</label>
+      <div class="chips" id="aType">
+        <span class="chip" data-type="ซื้อขาด">ซื้อขาด</span>
+        <span class="chip" data-type="ฝากขาย">ฝากขาย</span>
+        <span class="chip on" data-type="">ไม่แน่ใจ</span>
+      </div>
+      <div class="err" id="aErr"></div>
+      <button class="btn warn big hidden" id="aLater" style="margin-top:10px">บันทึกเป็นไม่รู้จักไว้ก่อน</button>
+      <div class="row" style="margin-top:14px">
+        <button class="btn" id="aCancel" style="flex:0 0 auto">ยกเลิก</button>
+        <button class="btn pri big" id="aSave">เพิ่มแล้วนับต่อ</button>
+      </div>
     </div>
 
     <div class="card">
@@ -259,7 +289,7 @@ function call(fn, args) {
       var r = google.script.run.withSuccessHandler(resolve).withFailureHandler(function (e) { reject(e); });
       r[fn].apply(r, args);
     } else if (API_URL) {
-      var map = { apiInit: ['init', ['pin']], apiSave: ['save', ['pin', 'entries']], apiCancel: ['cancel', ['pin', 'id']], apiLink: ['link', ['pin', 'sku', 'barcode']] };
+      var map = { apiInit: ['init', ['pin']], apiSave: ['save', ['pin', 'entries']], apiCancel: ['cancel', ['pin', 'id']], apiLink: ['link', ['pin', 'sku', 'barcode']], apiLookup: ['lookup', ['pin', 'barcode']], apiAdd: ['add', ['pin', 'book']] };
       var m = map[fn], body = { action: m[0] };
       m[1].forEach(function (k, i) { body[k] = args[i]; });
       fetch(API_URL, { method: 'POST', body: JSON.stringify(body) }).then(function (r) { return r.json(); }).then(resolve, reject);
@@ -349,6 +379,7 @@ function boot() {
 }
 function applyInit(r, fromCache) {
   S.round = r.round; S.locations = r.locations; S.counters = r.counters;
+  S.canAdd = !!r.canAdd; show('addOpen', S.canAdd); show('uAdd', S.canAdd);  // ชีตที่ยังไม่อัปเดต Apps Script จะไม่เห็นปุ่มเพิ่มหนังสือ
   indexProducts(r.products);
   (lsGet('links', [])).forEach(function (l) { var p = S.bySku[l.sku.toUpperCase()]; if (p) addCode(l.code, p); });
   show('loading', false); show('pinBox', false); show('setupForm', true);
@@ -436,7 +467,7 @@ function handleCode(raw, fromCam) {
   if (/^[0-9]{8,14}$/.test(code)) return onUnknown(code);
   // ข้อความ -> ค้นชื่อ
   var res = search(text);
-  if (!res.length) { toast('ไม่พบ "' + text + '"', 'bad'); return; }
+  if (!res.length) { toast('ไม่พบ "' + text + '"', 'bad'); if (S.canAdd) $('code').value = text; return; }
   showResults($('searchRes'), res, function (p) { onProduct(p, ''); });
 }
 function showResults(ul, list, pick) {
@@ -472,7 +503,7 @@ function onProduct(p, code) {
   $('fCancel').textContent = dup ? 'ข้าม' : 'ยกเลิก';
   $('fDmg').checked = false;
   S.current = { p: p, code: code };
-  show('unknown', false); show('found', true);
+  show('unknown', false); show('add', false); S.add = null; show('found', true);
   $('fName').textContent = p.name;
   $('fMeta').innerHTML = esc(p.sku) + ' <span class="badge' + (p.type === 'ฝากขาย' ? ' c' : '') + '">' + esc(p.type || '-') + '</span>' + (code ? ' · ' + esc(code) : '');
   $('qty').value = 1;
@@ -482,7 +513,8 @@ function onProduct(p, code) {
 function onUnknown(code) {
   beep(false);
   S.unknownCode = code;
-  show('found', false); show('unknown', true);
+  show('found', false); show('add', false); S.add = null; show('unknown', true); $('uMore').open = false;
+  if (S.canAdd) lookupCode(code);
   var dup = dupText(function (e) { return !e.sku && e.barcode === code; });
   $('uDup').textContent = dup; show('uDup', !!dup);
   $('uCode').textContent = code; $('uSearch').value = ''; $('uRes').innerHTML = ''; $('uNote').value = ''; $('uQty').value = 1;
@@ -490,7 +522,7 @@ function onUnknown(code) {
   setTimeout(function () { $('uSearch').focus(); }, 50);
 }
 function focusCode() { if (!S.camOn) $('code').focus(); }
-function closeCards() { show('found', false); show('unknown', false); show('searchRes', false); S.current = null; pauseCam(false); }
+function closeCards() { S.add = null; show('add', false); show('found', false); show('unknown', false); show('searchRes', false); S.current = null; pauseCam(false); }
 
 $('code').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); handleCode(this.value, false); } });
 $('codeGo').onclick = function () { handleCode($('code').value, false); };
@@ -507,18 +539,138 @@ $('fSave').onclick = function () {
 };
 $('fCancel').onclick = function () { closeCards(); focusCode(); };
 $('uClose').onclick = function () { closeCards(); focusCode(); };
-$('uSearch').addEventListener('input', function () {
-  var code = S.unknownCode;
-  showResults($('uRes'), search(this.value), function (p) {
-    if (p.barcode && norm(p.barcode) && !confirm('"' + p.name + '" มีบาร์โค้ด ' + p.barcode + ' อยู่แล้ว เพิ่มบาร์โค้ดนี้ด้วยไหม')) return;
+function linkAndCount(p, code) {
+  if (code && (S.byCode[code] || []).indexOf(p) < 0) {
+    if (p.barcode && norm(p.barcode) && !confirm('"' + p.name + '" มีบาร์โค้ด ' + p.barcode + ' อยู่แล้ว เพิ่มบาร์โค้ดนี้ด้วยไหม')) return false;
     addCode(code, p);
     p.barcode = p.barcode ? p.barcode + ' / ' + code : code;
     var links = lsGet('links', []); links.push({ sku: p.sku, code: code }); lsSet('links', links);
     call('apiLink', [S.pin, p.sku, code]).then(function (r) { if (r && r.ok) toast('จับคู่บาร์โค้ดแล้ว', 'ok'); }).catch(function () {});
-    show('unknown', false);
-    onProduct(p, code);
-  });
+  }
+  closeCards();
+  onProduct(p, code);
+  return true;
+}
+$('uSearch').addEventListener('input', function () {
+  var code = S.unknownCode;
+  showResults($('uRes'), search(this.value), function (p) { linkAndCount(p, code); });
 });
+
+/* ---------- เพิ่มหนังสือใหม่ ---------- */
+// รับหนังสือจากชีตเข้าเครื่องนี้ และจำไว้เผื่อปิดแอปแล้วเปิดใหม่ตอนไม่มีเน็ต
+function learnProduct(a) {
+  var p = S.bySku[a[0].toUpperCase()];
+  if (p) { p.name = a[1] || p.name; p.barcode = a[2] || p.barcode; }
+  else {
+    p = { sku: a[0], name: a[1], barcode: a[2], type: a[3], status: a[4] };
+    S.bySku[p.sku.toUpperCase()] = p; S.products.push(a);
+  }
+  // รหัสที่จองไว้ในชีตมาพร้อมชื่อว่าง ต้องเติมชื่อให้ค้นเจอด้วย
+  S.products.forEach(function (x) { if (x[0] === a[0]) { x[1] = p.name; x[2] = p.barcode; x[3] = a[3]; x[4] = a[4]; } });
+  p.type = a[3]; p.status = a[4];
+  String(p.barcode || '').split(/[\/,;\s]+/).forEach(function (b) { addCode(b, p); });
+  var init = lsGet('init', null); if (init) { init.products = S.products; lsSet('init', init); }
+  return p;
+}
+function lookupCode(code) {
+  call('apiLookup', [S.pin, code]).then(function (r) {
+    if (!r || !r.ok || !r.product) return;
+    var p = learnProduct(r.product);
+    var waiting = (!$('unknown').classList.contains('hidden') && S.unknownCode === code) || (S.add && S.add.code === code && !S.add.busy);
+    if (!waiting) return;
+    closeCards(); toast('เครื่องอื่นเพิ่มเล่มนี้ไว้แล้ว', 'ok'); onProduct(p, code);
+  }).catch(function () {});
+}
+function nameKey(v) { return String(v || '').toLowerCase().replace(/[\s\/\-–—:.,'’‘"“”()!?…]+/g, ''); }
+function pairs(k) { var o = {}; for (var i = 0; i < k.length - 1; i++) o[k.substr(i, 2)] = 1; return o; }
+function similar(name) {
+  var q = nameKey(name); if (q.length < 4) return [];
+  var A = pairs(q), an = Object.keys(A).length, out = [];
+  S.products.forEach(function (x) {
+    var k = nameKey(x[1]); if (k.length < 2) return;
+    var B = pairs(k), bn = 0, hit = 0;
+    for (var g in B) { bn++; if (A[g]) hit++; }
+    var sc = Math.max(2 * hit / (an + bn), k.indexOf(q) >= 0 || (k.length > 5 && q.indexOf(k) >= 0) ? 0.9 : 0);
+    if (sc >= 0.6) out.push({ s: sc, p: S.bySku[x[0].toUpperCase()] });
+  });
+  return out.sort(function (a, b) { return b.s - a.s; }).slice(0, 5).map(function (x) { return x.p; });
+}
+function badCheckDigit(c) {
+  if (!/^[0-9]{13}$/.test(c)) return false;
+  for (var s = 0, i = 0; i < 13; i++) s += +c[i] * (i % 2 ? 3 : 1);
+  return s % 10 !== 0;
+}
+function openAdd(code, name) {
+  show('found', false); show('unknown', false); show('searchRes', false); S.current = null;
+  S.add = { code: code, reqId: uid(), force: false, busy: false, type: '' };
+  $('aCode').textContent = code ? 'บาร์โค้ด ' + code + (badCheckDigit(code) ? ' (เลขอาจผิด ลองสแกนอีกครั้ง)' : '') : 'ไม่มีบาร์โค้ด';
+  $('aName').value = name || ''; $('aPub').value = ''; $('aPrice').value = ''; $('aErr').textContent = '';
+  [].forEach.call($('aType').children, function (x) { x.classList.toggle('on', !x.dataset.type); });
+  show('aLater', false); $('aSave').disabled = false; $('aSave').textContent = 'เพิ่มแล้วนับต่อ';
+  show('add', true); renderSimilar(); pauseCam(true);
+  setTimeout(function () { $('aName').focus(); }, 50);
+}
+function renderSimilar(first) {
+  var list = similar($('aName').value), code = S.add.code;
+  if (first) list = [first].concat(list.filter(function (p) { return p !== first; }));
+  show('aSimBox', list.length > 0);
+  if (list.length) showResults($('aSim'), list, function (p) { if (S.add && S.add.busy) { show('aSim', true); return; } if (!linkAndCount(p, code)) show('aSim', true); });
+}
+$('uAdd').onclick = function () {
+  var q = $('uSearch').value.trim();
+  if (q.length < 2) { toast('พิมพ์ค้นชื่อก่อน เผื่อมีอยู่ในระบบแล้ว', 'bad'); $('uSearch').focus(); return; }
+  openAdd(S.unknownCode, q);
+};
+$('addOpen').onclick = function () { var q = $('code').value.trim(); $('code').value = ''; openAdd('', /^[0-9]{8,14}$/.test(norm(q)) ? '' : q); };
+$('aName').addEventListener('input', function () {
+  if (!S.add || S.add.busy) return;
+  S.add.force = false; $('aSave').textContent = 'เพิ่มแล้วนับต่อ'; $('aErr').textContent = ''; renderSimilar();
+});
+$('aType').onclick = function (e) {
+  var c = e.target.closest('.chip'); if (!c || !S.add) return;
+  S.add.type = c.dataset.type;
+  [].forEach.call(this.children, function (x) { x.classList.toggle('on', x === c); });
+};
+$('aCancel').onclick = function () { closeCards(); focusCode(); };
+$('aLater').onclick = function () {
+  var code = S.add.code, note = [$('aName').value.trim(), $('aPub').value.trim(), $('aPrice').value.trim()].filter(Boolean).join(' / ');
+  S.add = null; show('add', false);
+  S.unknownCode = code; $('uCode').textContent = code || '(ไม่มี)'; $('uSearch').value = ''; $('uRes').innerHTML = ''; show('uDup', false);
+  $('uNote').value = note; $('uQty').value = 1; $('uMore').open = true; show('unknown', true);
+  setTimeout(function () { $('uQty').focus(); $('uQty').select(); }, 50);
+};
+$('aSave').onclick = function () {
+  var a = S.add; if (!a || a.busy) return;
+  var name = $('aName').value.replace(/\s+/g, ' ').trim(), price = $('aPrice').value.replace(/[,\s฿]/g, '');
+  if (name.length < 2) { $('aErr').textContent = 'ใส่ชื่อหนังสือก่อน'; return; }
+  if (/^[0-9]{8,14}$/.test(norm(name)) && norm(name).length === name.replace(/[\s-]/g, '').length) { $('aErr').textContent = 'ช่องชื่อเป็นเลขบาร์โค้ด ใส่ชื่อหนังสือแทน'; return; }
+  if (price && !/^[0-9]+(\.[0-9]+)?$/.test(price)) { $('aErr').textContent = 'ราคาใส่เป็นตัวเลขเท่านั้น'; return; }
+  $('aErr').textContent = ''; show('aLater', false);
+  a.busy = true; $('aSave').disabled = true; $('aSave').textContent = 'กำลังเพิ่ม…';
+  var book = { reqId: a.reqId, barcode: a.code, name: name, publisher: $('aPub').value.trim(), price: price, type: a.type, counter: S.counter, force: a.force };
+  var done = function () { a.busy = false; $('aSave').disabled = false; $('aSave').textContent = a.force ? 'ไม่ใช่เล่มเดิม เพิ่มเป็นเล่มใหม่' : 'เพิ่มแล้วนับต่อ'; };
+  withTimeout(call('apiAdd', [S.pin, book]), 30000).then(function (r) {
+    var here = S.add === a;
+    if (r && r.ok && r.product) {
+      var p = learnProduct(r.product);
+      if (!here) { toast('เพิ่ม "' + p.name.slice(0, 40) + '" แล้ว', 'ok'); return; }
+      closeCards(); toast(r.existed ? 'มีบาร์โค้ดนี้อยู่แล้ว ใช้เล่มเดิม' : 'เพิ่มแล้ว ' + p.sku, 'ok'); onProduct(p, a.code); return;
+    }
+    if (!here) return;
+    if (r && r.same) {
+      a.force = true; done();
+      $('aErr').textContent = 'มีชื่อนี้ในระบบแล้ว ถ้าเป็นเล่มเดียวกันให้แตะเล่มนั้นด้านบน';
+      renderSimilar(learnProduct(r.same)); return;
+    }
+    throw new Error(r && r.error || '');
+  }).catch(function (e) {
+    if (S.add !== a) return;
+    done(); beep(false);
+    var m = String(e && e.message || '');
+    $('aErr').textContent = 'ยังเพิ่มไม่ได้ ' + (/[ก-๙]/.test(m) ? m : 'ตรวจอินเทอร์เน็ตแล้วกดอีกครั้ง') + ' หรือบันทึกเป็นไม่รู้จักไว้ก่อน';
+    show('aLater', true);
+  });
+};
 $('uSave').onclick = function () {
   var q = parseInt($('uQty').value, 10);
   if (isNaN(q) || q < 0) { toast('ใส่จำนวนให้ถูกต้อง', 'bad'); return; }
