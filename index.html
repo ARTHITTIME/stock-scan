@@ -82,6 +82,10 @@ input[type=text],input[type=number],input[type=password],input[type=date],select
 .check{display:flex;align-items:center;gap:10px;margin:12px 0 0;min-height:44px;font-size:16px;color:var(--ink);cursor:pointer}
 .check input{width:24px;height:24px;margin:0;accent-color:var(--pri);flex:0 0 auto}
 .badge.d{background:#b3261e;color:#fff}
+body.mv #slotTotal,body.mv #eachDmgBox,body.mv #addOpen,body.mv #addFood,body.mv #addMerch{display:none !important}
+.lot{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:52px;padding:10px 14px;margin-bottom:8px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--ink);text-align:left;cursor:pointer}
+.lot.on{border-color:var(--pri);box-shadow:inset 0 0 0 1px var(--pri)}
+.lot b{white-space:nowrap}
 .steps{margin:10px 0 0;padding-left:22px}
 .steps li{margin:6px 0}
 .flash{animation:fl .5s}
@@ -151,6 +155,7 @@ input[type=text],input[type=number],input[type=password],input[type=date],select
     </div>
     <div class="err" id="setupErr"></div>
     <div style="margin-top:18px"><button class="btn pri big" id="startBtn">เริ่มนับ</button></div>
+    <div style="margin-top:10px"><button class="btn big hidden" id="mvBtn">ย้ายชั้น (เล่มที่นับแล้ว)</button></div>
   </div>
 </div>
 
@@ -220,6 +225,34 @@ input[type=text],input[type=number],input[type=password],input[type=date],select
       <div class="row" style="margin-top:10px">
         <button class="btn" id="fCancel" style="flex:0 0 auto">ยกเลิก</button>
         <button class="btn pri big" id="fSave">บันทึก</button>
+      </div>
+    </div>
+
+    <!-- ย้ายชั้น -->
+    <div class="card hidden" id="mvCard">
+      <div class="pname" id="mName"></div>
+      <div class="muted" id="mMsg"></div>
+      <div class="hidden" id="mBody">
+        <label>ย้ายจาก</label>
+        <div id="mLots"></div>
+        <label id="mQtyLabel">จำนวนที่ย้าย</label>
+        <div class="qty" style="margin-top:0">
+          <button id="mMinus">−</button>
+          <input id="mQty" type="number" inputmode="numeric" min="1">
+          <button id="mPlus">+</button>
+        </div>
+        <label>ย้ายไป</label>
+        <div class="chips" id="mTo"></div>
+        <input id="mToText" type="text" autocomplete="off" maxlength="40" placeholder="พิมพ์ชื่อชั้น">
+        <div id="mCabBox">
+          <label>ตู้</label>
+          <input id="mCab" type="text" autocomplete="off" maxlength="40" placeholder="เช่น A1 (เว้นว่างได้)">
+        </div>
+      </div>
+      <div class="err" id="mErr"></div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" id="mCancel" style="flex:0 0 auto">ยกเลิก</button>
+        <button class="btn pri big hidden" id="mSave"></button>
       </div>
     </div>
 
@@ -320,7 +353,7 @@ function call(fn, args) {
       var r = google.script.run.withSuccessHandler(resolve).withFailureHandler(function (e) { reject(e); });
       r[fn].apply(r, args);
     } else if (API_URL) {
-      var map = { apiInit: ['init', ['pin']], apiSave: ['save', ['pin', 'entries']], apiCancel: ['cancel', ['pin', 'id']], apiLink: ['link', ['pin', 'sku', 'barcode']], apiLookup: ['lookup', ['pin', 'barcode']], apiAdd: ['add', ['pin', 'book']], apiVariant: ['variant', ['pin', 'req']], apiExpiryDone: ['expirydone', ['pin', 'lot']] };
+      var map = { apiInit: ['init', ['pin']], apiSave: ['save', ['pin', 'entries']], apiCancel: ['cancel', ['pin', 'id']], apiLink: ['link', ['pin', 'sku', 'barcode']], apiLookup: ['lookup', ['pin', 'barcode']], apiAdd: ['add', ['pin', 'book']], apiVariant: ['variant', ['pin', 'req']], apiExpiryDone: ['expirydone', ['pin', 'lot']], apiMoveFind: ['movefind', ['pin', 'req']], apiMove: ['move', ['pin', 'req']] };
       var m = map[fn], body = { action: m[0] };
       m[1].forEach(function (k, i) { body[k] = args[i]; });
       fetch(API_URL, { method: 'POST', body: JSON.stringify(body) }).then(function (r) { return r.json(); }).then(resolve, reject);
@@ -378,7 +411,7 @@ function search(q) {
 
 /* ---------- setup ---------- */
 // ชั้นวางของแต่ละคลัง คลังที่ไม่มีรายการในนี้ให้พิมพ์เองหรือเว้นว่างได้
-var HOUSE_SHELVES = ['House FL 1', 'House FL 2', 'House FL 3', 'House FL 4'];
+var HOUSE_SHELVES = ['House FL 1', 'House FL 2', 'House FL 3', 'House FL 4', 'ห้อง Stock'];
 function shelvesFor(loc) { return /House$/.test(loc) ? HOUSE_SHELVES : []; }
 function renderCounter() {
   var list = S.counters, v = $('counter').value;
@@ -412,6 +445,7 @@ function applyInit(r, fromCache) {
   S.round = r.round; S.locations = r.locations; S.counters = r.counters;
   S.canAdd = !!r.canAdd; S.canVariant = !!r.canVariant; S.canFood = !!r.canFood; S.expiryDays = r.expiryDays || 30; S.expiring = r.expiring || [];
   show('addFood', S.canFood); show('uFood', S.canFood); show('addMerch', !!r.canMerch); show('uMerch', !!r.canMerch); renderExpiring(); show('addOpen', S.canAdd); show('uAdd', S.canAdd);  // ชีตที่ยังไม่อัปเดต Apps Script จะไม่เห็นปุ่มเพิ่มหนังสือ
+  S.canMove = !!r.canMove; show('mvBtn', S.canMove && (S.job || 'count') === 'count');  // ชีตที่ยังไม่อัปเดต Apps Script จะไม่เห็นปุ่มนี้
   indexProducts(r.products);
   (lsGet('links', [])).forEach(function (l) { var p = S.bySku[l.sku.toUpperCase()]; if (p) addCode(l.code, p); });
   show('loading', false); show('pinBox', false); show('setupForm', true);
@@ -479,7 +513,7 @@ $('startBtn').onclick = function () {
   closeCards(); $('code').value = ''; focusCode();
 };
 $('changeBtn').onclick = function () {
-  stopCam(); closeCards();
+  stopCam(); closeCards(); mvOff();
   show('count', false); show('setup', true);
   $('shelf').value = S.floor; $('cab').value = S.cab; renderShelf();
 };
@@ -494,6 +528,7 @@ function handleCode(raw, fromCam) {
   $('code').value = '';
   show('searchRes', false);
   var hits = S.byCode[code] || (S.bySku[text.toUpperCase()] ? [S.bySku[text.toUpperCase()]] : null);
+  if (S.mv) return mvCode(hits, code, text);
   if (hits && !S.byCode[code]) return onProduct(hits[0], '', true);  // พิมพ์ SKU ตรงๆ: ไม่ใช่บาร์โค้ด ห้ามจับคู่
   if (hits && hits.length === 1) return onProduct(hits[0], code);
   if (hits && hits.length > 1) {
@@ -524,7 +559,7 @@ function dupText(match) {
     tot += e.qty;
     var cab = parts.slice(1).join(' / '); if (cab && cabs.indexOf(cab) < 0) cabs.push(cab);
   });
-  return tot ? 'บันทึกในชั้นนี้ไปแล้ว ' + tot + ' เล่ม' + (cabs.length ? ' (ตู้ ' + cabs.join(', ') + ')' : '') : '';
+  return tot > 0 ? 'บันทึกในชั้นนี้ไปแล้ว ' + tot + ' เล่ม' + (cabs.length ? ' (ตู้ ' + cabs.join(', ') + ')' : '') : '';
 }
 var DAMAGED = 'ชำรุด';
 /* วันหมดอายุ: เก็บต่อการบันทึกหนึ่งครั้ง (ล็อต) ไม่ใช่ต่อสินค้า เพราะสินค้าเดียวมีได้หลายวันหมดอายุ */
@@ -639,7 +674,7 @@ function onUnknown(code) {
   setTimeout(function () { $('uSearch').focus(); }, 50);
 }
 function focusCode() { if (!S.camOn) $('code').focus(); }
-function closeCards() { S.add = null; show('add', false); show('found', false); show('unknown', false); show('searchRes', false); S.current = null; pauseCam(false); }
+function closeCards() { S.mvc = null; show('mvCard', false); S.add = null; show('add', false); show('found', false); show('unknown', false); show('searchRes', false); S.current = null; pauseCam(false); }
 
 $('code').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); handleCode(this.value, false); } });
 $('codeGo').onclick = function () { handleCode($('code').value, false); };
@@ -852,6 +887,133 @@ $('uSave').onclick = function () {
   addEntry({ sku: '', name: $('uNote').value.trim() || '(ไม่รู้จัก)', type: '' }, q, S.unknownCode, $('uNote').value.trim());
   closeCards(); focusCode();
 };
+
+/* ---------- ย้ายชั้น ---------- */
+// ใช้หน้านับหน้าเดียวกัน: สแกนเล่ม > เลือกว่าเอาจากชั้นไหน > เลือกชั้นใหม่  ต้องมีเน็ตเพราะต้องดูยอดล่าสุดของทุกเครื่อง
+function mvTitle(t) { $('log').closest('.card').querySelector('b').textContent = t; }
+function mvShelf(s) { return s ? s.replace(/ FL /, '\u00a0FL\u00a0') : 'ไม่ระบุชั้น'; }
+$('mvBtn').onclick = function () {
+  S.counter = $('counter').value.trim();
+  if (!S.counter) { $('setupErr').textContent = 'เลือกชื่อคนนับก่อน'; return; }
+  if (!S.location) { $('setupErr').textContent = 'เลือกคลังก่อน'; return; }
+  $('setupErr').textContent = '';
+  S.floor = $('shelf').value; S.cab = $('cab').value;  // กลับไปหน้าเริ่มแล้วชั้นที่เลือกไว้ยังอยู่
+  S.mv = { to: '', cab: '' };
+  document.body.classList.add('mv');
+  beep(true); show('setup', false); show('count', true);
+  $('barLoc').textContent = 'ย้ายชั้น';
+  $('barSub').textContent = S.counter + ' · ' + S.location + ' · รอบ ' + S.round;
+  $('changeBtn').textContent = 'กลับ';
+  mvTitle('รายการที่ย้ายจากเครื่องนี้');
+  mvRecent(); renderLog(); updateSync(); closeCards(); $('code').value = ''; focusCode();
+};
+function mvRecent() { S.recent = lsGet('recent', []).filter(function (e) { return e.mv && e.qty > 0 && e.location === S.location && e.round === S.round; }); }
+function mvOff() {
+  if (!S.mv) return;
+  S.mv = null; document.body.classList.remove('mv');
+  $('changeBtn').textContent = 'เปลี่ยนช่อง'; mvTitle('รายการล่าสุดในช่องนี้');
+}
+function mvCode(hits, code, text) {
+  if (hits) return mvOpen(hits, S.byCode[code] ? code : '');
+  if (/^[0-9]{8,14}$/.test(code)) { beep(false); toast('ไม่รู้จักบาร์โค้ดนี้ ลองค้นชื่อแทน', 'bad'); return; }
+  var res = search(text);
+  if (!res.length) { toast('ไม่พบ "' + text + '"', 'bad'); return; }
+  showResults($('searchRes'), res, function (p) { mvOpen([p], ''); });
+}
+function mvOpen(list, code) {
+  var skus = [], fam = family(list[0], code);
+  list.concat([fam[TYPES[0]], fam[TYPES[1]]]).forEach(function (p) { if (p && skus.indexOf(p.sku) < 0) skus.push(p.sku); });
+  S.mvc = { skus: skus, code: code, name: list[0].name, id: uid(), lots: [], lot: null, busy: false, sent: false };
+  $('mName').textContent = list[0].name; $('mErr').textContent = '';
+  show('mvCard', true); pauseCam(true); beep(true);
+  mvLoad();
+}
+function mvLoad(err) {
+  var c = S.mvc; if (!c) return;
+  c.lot = null; c.lots = []; c.sent = false; c.id = uid();
+  $('mErr').textContent = err || ''; show('mBody', false); show('mSave', false); $('mCancel').textContent = 'ยกเลิก';
+  if (S.queue.some(function (e) { return !e.dir && c.skus.indexOf(e.sku) >= 0; })) {
+    $('mMsg').textContent = 'เล่มนี้มียอดนับที่ยังส่งเข้าชีตไม่ครบ กำลังรอส่ง…'; flush();
+    setTimeout(function () { if (S.mvc === c) mvLoad(err); }, 1500); return;
+  }
+  $('mMsg').textContent = 'กำลังดูว่าอยู่ชั้นไหน…';
+  withTimeout(call('apiMoveFind', [S.pin, { skus: c.skus, location: S.location }]), 30000).then(function (r) {
+    if (S.mvc !== c) return;
+    if (!r || !r.ok) throw new Error(r && r.error || '');
+    c.lots = r.lots;
+    if (!c.lots.length) { $('mMsg').textContent = 'ยังไม่มียอดนับของเล่มนี้ในรอบ ' + r.round + ' ไม่ต้องย้าย ให้นับที่ชั้นใหม่ได้เลย'; $('mCancel').textContent = 'ปิด'; return; }
+    $('mMsg').textContent = ''; show('mBody', true); show('mSave', true);
+    $('mCab').value = S.mv.cab;
+    if (c.lots.length === 1) mvPick(0); else mvRender();
+  }).catch(function (e) {
+    if (S.mvc !== c) return;
+    var m = String(e && e.message || ''); beep(false);
+    $('mMsg').textContent = ''; $('mErr').textContent = 'ดูยอดไม่ได้ ' + (/[ก-๙]/.test(m) ? m : 'ตรวจอินเทอร์เน็ตแล้วสแกนอีกครั้ง');
+  });
+}
+function mvPick(i) { var c = S.mvc; c.lot = c.lots[i]; $('mQty').value = c.lot.qty; $('mErr').textContent = ''; mvRender(); }
+function mvDest() {
+  var list = shelvesFor(S.location), to = list.length ? S.mv.to : $('mToText').value.trim(), cab = list.length ? $('mCab').value.trim() : '';
+  return to ? to + (cab ? ' / ' + cab : '') : '';
+}
+function mvRender() {
+  var c = S.mvc, list = shelvesFor(S.location), to = mvDest(), q = parseInt($('mQty').value, 10), lock = c.busy || c.sent;
+  $('mLots').innerHTML = c.lots.map(function (l, i) {
+    return '<button class="lot' + (l === c.lot ? ' on' : '') + '" data-lot="' + i + '"><span>' + esc(mvShelf(l.shelf)) + '<span class="muted" style="display:block">' +
+      esc([l.type, l.exp ? 'EXP ' + thaiDate(l.exp) : ''].filter(Boolean).join(' · ')) + (l.dmg ? ' <span class="badge d">ชำรุด</span>' : '') + '</span></span><b>' + l.qty + ' ชิ้น</b></button>';
+  }).join('');
+  $('mQtyLabel').textContent = 'จำนวนที่ย้าย' + (c.lot ? ' (มี ' + c.lot.qty + ')' : '');
+  $('mTo').innerHTML = list.map(function (n) { return '<span class="chip' + (n === S.mv.to ? ' on' : '') + '" data-to="' + esc(n) + '">' + esc(n) + '</span>'; }).join('');
+  show('mTo', list.length > 0); show('mCabBox', list.length > 0); show('mToText', !list.length);
+  ['mQty', 'mMinus', 'mPlus', 'mCab', 'mToText'].forEach(function (id) { $(id).disabled = lock; });
+  $('mSave').disabled = c.busy;
+  $('mSave').textContent = c.busy ? 'กำลังย้าย…' : c.sent ? 'ลองอีกครั้ง' : c.lot && q > 0 && to ? 'ย้าย ' + q + ' ชิ้นไป ' + mvShelf(to) : 'ย้าย';
+}
+$('mLots').onclick = function (e) { var b = e.target.closest('[data-lot]'), c = S.mvc; if (b && c && !c.busy && !c.sent) mvPick(+b.dataset.lot); };
+$('mTo').onclick = function (e) {
+  var b = e.target.closest('[data-to]'), c = S.mvc; if (!b || !c || c.busy || c.sent) return;
+  if (S.mv.to !== b.dataset.to) $('mCab').value = '';
+  S.mv.to = b.dataset.to; $('mErr').textContent = ''; mvRender();
+};
+$('mMinus').onclick = function () { $('mQty').value = Math.max(1, (+$('mQty').value || 0) - 1); mvRender(); };
+$('mPlus').onclick = function () { var l = S.mvc && S.mvc.lot; $('mQty').value = Math.min(l ? l.qty : 1, (+$('mQty').value || 0) + 1); mvRender(); };
+['mQty', 'mCab', 'mToText'].forEach(function (id) { $(id).addEventListener('input', function () { if (S.mvc) { $('mErr').textContent = ''; mvRender(); } }); });
+$('mCancel').onclick = function () { closeCards(); focusCode(); };
+$('mSave').onclick = function () {
+  var c = S.mvc; if (!c || c.busy) return;
+  var q = Number($('mQty').value), to = mvDest(), l = c.lot;
+  var bad = !l ? 'เลือกก่อนว่าเอาจากชั้นไหน' : !(q > 0) || q !== Math.floor(q) ? 'ใส่จำนวนให้ถูกต้อง' : q > l.qty ? 'ชั้นนี้มีแค่ ' + l.qty + ' ชิ้น' :
+    !to ? 'เลือกชั้นที่จะย้ายไป' : to === l.shelf ? 'ชั้นปลายทางเป็นชั้นเดิม' : '';
+  if (bad) { $('mErr').textContent = bad; beep(false); return; }
+  S.mv.cab = $('mCab').value.trim();
+  c.busy = true; $('mErr').textContent = ''; mvRender();
+  withTimeout(call('apiMove', [S.pin, { id: c.id, key: l.key, sku: l.sku, location: S.location, to: to, qty: q, barcode: c.code, counter: S.counter }]), 30000).then(function (r) {
+    c.busy = false;
+    if (r && r.ok) {
+      mvRemember(c, l, to, q); mvRecent(); if (S.mv) renderLog(true);
+      toast('✓ ย้าย ' + q + ' ชิ้นไป ' + to, 'ok');
+      if (S.mvc === c) { closeCards(); focusCode(); }
+      return;
+    }
+    if (S.mvc !== c) return;
+    beep(false);
+    if (r && r.stale) { mvLoad(r.error); return; }
+    c.sent = false; mvRender(); $('mErr').textContent = r && /[ก-๙]/.test(r.error || '') ? r.error : 'ย้ายไม่ได้ ลองใหม่';
+  }).catch(function () {
+    c.busy = false; if (S.mvc !== c) return;
+    c.sent = true; mvRender(); beep(false);
+    $('mErr').textContent = 'เน็ตหลุด ยังไม่รู้ว่าย้ายสำเร็จไหม กด “ลองอีกครั้ง” ได้ ระบบไม่ย้ายซ้ำ';
+  });
+};
+// จำไว้ในเครื่องนี้ ให้ยอด "ช่องนี้" และคำเตือนนับซ้ำตรงกับของจริงหลังย้าย
+function mvRemember(c, l, to, q) {
+  var all = lsGet('recent', []), had = 0;
+  all.forEach(function (e) { if (!e.cancelled && !e.dir && e.round === S.round && e.location === S.location && e.shelf === l.shelf && e.sku === l.sku && (e.exp || '') === l.exp && (e.note === DAMAGED) === l.dmg) had += e.qty; });
+  var row = function (shelf, n, txt) { return { id: c.id + (n < 0 ? 'a' : 'b'), mv: txt, counter: S.counter, location: S.location, shelf: shelf, barcode: c.code, sku: l.sku, name: l.name, qty: n, type: l.type, note: l.dmg ? DAMAGED : '', exp: l.exp, round: S.round, t: Date.now() }; };
+  all.unshift(row(to, q, mvShelf(l.shelf) + ' → ' + mvShelf(to)));
+  if (had > 0) all.unshift(row(l.shelf, -Math.min(q, had), 'ย้ายไป ' + mvShelf(to)));
+  lsSet('recent', all.slice(0, 4000));
+}
 
 /* ---------- camera ---------- */
 function formats() {
@@ -1079,9 +1241,9 @@ function renderLog(flash) {
   var tot = 0;
   $('log').innerHTML = S.recent.slice(0, 40).map(function (e, i) {
     if (!e.cancelled) tot += 0;
-    return '<li class="' + (e.cancelled ? 'x' : '') + '"><div>' + esc(e.name) + '<div class="muted">' + esc(e.sku || 'ไม่รู้จัก ' + e.barcode) + (e.type ? ' · ' + esc(e.type) : '') + (e.exp ? ' · EXP ' + esc(thaiDate(e.exp)) : '') + (e.sku && e.note === DAMAGED ? ' <span class="badge d">ชำรุด</span>' : '') + '</div></div>' +
+    return '<li class="' + (e.cancelled ? 'x' : '') + '"><div>' + esc(e.name) + '<div class="muted">' + esc(e.sku || 'ไม่รู้จัก ' + e.barcode) + (e.type ? ' · ' + esc(e.type) : '') + (e.mv ? ' · ' + esc(e.mv) : '') + (e.exp ? ' · EXP ' + esc(thaiDate(e.exp)) : '') + (e.sku && e.note === DAMAGED ? ' <span class="badge d">ชำรุด</span>' : '') + '</div></div>' +
       '<div class="row" style="flex:0 0 auto"><span class="q">×' + e.qty + '</span>' +
-      (e.cancelled ? '' : '<button class="btn sm" data-undo="' + e.id + '">ลบ</button>') + '</div></li>';
+      (e.cancelled || e.mv ? '' : '<button class="btn sm" data-undo="' + e.id + '">ลบ</button>') + '</div></li>';
   }).join('');
   S.recent.forEach(function (e) { if (!e.cancelled) tot += e.qty; });
   $('slotTotal').textContent = 'ช่องนี้: ' + tot + ' ชิ้น';
@@ -1097,7 +1259,12 @@ $('log').onclick = function (e) {
   var all = lsGet('recent', []); all.forEach(function (x) { if (x.id === id) x.cancelled = true; }); lsSet('recent', all);
   var inQ = S.queue.some(function (x) { return x.id === id; });
   if (inQ) { S.queue = S.queue.filter(function (x) { return x.id !== id; }); lsSet('queue', S.queue); updateSync(); }
-  else call('apiCancel', [S.pin, id]).catch(function () { toast('ลบในชีตไม่สำเร็จ ลองใหม่', 'bad'); });
+  else call('apiCancel', [S.pin, id]).catch(function () { return null; }).then(function (r) {
+    if (r && r.ok) return;
+    en.cancelled = false;
+    var all = lsGet('recent', []); all.forEach(function (x) { if (x.id === id) x.cancelled = false; }); lsSet('recent', all);
+    renderLog(); beep(false); toast(r && /[ก-๙]/.test(r.error || '') ? r.error : 'ลบในชีตไม่สำเร็จ ลองใหม่', 'bad');
+  });
   renderLog();
 };
 
